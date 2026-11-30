@@ -7,3 +7,5 @@ bi_platform.db
 reports/*.pdf
 reports/*.xlsx
 saved_models/
+.streamlit/secrets.toml
+.DS_Store
