@@ -1,121 +1,73 @@
-# AI-Driven Business Intelligence Platform
+# Insight Studio — AI Business Intelligence Platform
 
-A smart analytics platform that combines automated data analysis, natural language querying, and machine learning models to simplify business insights.
+Upload a CSV or Excel file and get a data profile, plain-English querying, forecasts, churn scoring and an executive summary — in one Streamlit app.
 
-Developed by **Amrita Kumari**
+Built by **Amrita Kumari**.
 
----
+| Page | What it does |
+|---|---|
+| **Overview** | Rows, completeness, duplicates, column profile, correlation and distributions |
+| **Ask your data** | Question in English → SQL (Gemini) → result table + chart. SQL is read-only and auto-corrected once if it fails. You can also write SQL yourself. |
+| **Forecast** | Builds a time series (by date column or row order), forecasts N periods with XGBoost lag features, back-tests it and compares against a naive baseline |
+| **Churn** | XGBoost classifier with cross-validated AUC / precision / recall, top drivers, and a downloadable list of at-risk customers |
+| **Report** | AI-written executive summary (or a statistical summary without a key), exported to PDF and Excel |
 
-## Overview
+## Tech stack
+Python · Streamlit · pandas · XGBoost · scikit-learn · Plotly · SQLite / SQLAlchemy · Google Gemini (`google-genai`)
 
-This project allows users to upload datasets and instantly perform:
+## Project structure
+```
+├── dashboard/streamlit_app.py   # the app (all pages)
+├── core/llm.py                  # Gemini client, key lookup, model fallback
+├── core/theme.py                # colours, chart style, CSS
+├── nlsql/engine.py              # NL → SQL → result
+├── eda/auto_eda.py              # profiling + charts
+├── models/forecasting.py        # time-series forecast
+├── models/churn.py              # churn model
+├── reports/gemini_report.py     # summary, PDF, Excel
+├── database/db_setup.py         # upload + query history
+├── core/sample_data.py          # generates the 600-row demo dataset
+├── data/sample_data.csv         # small example file you can upload
+└── .streamlit/config.toml       # theme
+```
 
-- Automated Exploratory Data Analysis (EDA)
-- Natural Language to SQL querying
-- Sales/metric forecasting
-- Customer churn prediction
-- AI-generated reports
-
-The goal is to reduce manual effort in data analysis and make insights accessible even to non-technical users.
-
----
-
-## Key Features
-
-### 1. Automated EDA
-- Detects missing values, data types, and distributions
-- Generates correlation insights
-- Works with CSV and Excel files
-
-### 2. Natural Language to SQL
-- Ask questions in plain English
-- Converts queries into SQL automatically
-- Executes on uploaded dataset
-
-### 3. Forecasting Module
-- Predicts future values for numeric columns
-- Uses machine learning for better accuracy
-- Provides performance metrics
-
-### 4. Churn Prediction
-- Identifies customers likely to leave
-- Outputs probability-based risk levels
-- Useful for retention strategies
-
-### 5. Interactive Dashboard
-- Built using Streamlit
-- Clean UI for data upload and visualization
-- Real-time insights display
-
----
-
-## System Flow
-Data Upload (CSV / Excel)
-↓
-Automated EDA Processing
-↓
-┌───────────────┐
-│ │
-NL Query Engine ML Models
-│ │
-SQL Results Predictions
-↓
-Interactive Dashboard
-↓
-Report Generation
-
-
----
-
-## Tech Stack
-
-- **Python**
-- **Pandas, NumPy**
-- **Streamlit**
-- **XGBoost**
-- **SQLite + SQLAlchemy**
-- **Plotly**
-- **Generative AI API (for NL queries & reports)**
-
----
-
-## Project Structure
-
-
-ai-bi-platform/
-├── app.py
-├── requirements.txt
-├── data/
-├── eda/
-├── models/
-├── nlsql/
-├── dashboard/
-├── reports/
-└── database/
-
-
----
-
-## How to Run
-
-### 1. Clone the repository
+## Run locally
 ```bash
-git clone https://github.com/Amrita839/ai-bi-platform-clean.git
-cd ai-bi-platform-clean
-2. Install dependencies
+git clone https://github.com/Amrita839/ai-bi_platform.git
+cd ai-bi_platform
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-3. Setup environment variables
+```
 
-Create a .env file and add your API keys.
+### Add your Gemini API key
+1. Go to <https://aistudio.google.com/apikey> and create a key (free tier is enough).
+2. Put it in **one** of these places:
+   - `.streamlit/secrets.toml` (copy `.streamlit/secrets.toml.example`):
+     ```toml
+     GEMINI_API_KEY = "your-key"
+     ```
+   - or `.env` (copy `.env.example`): `GEMINI_API_KEY=your-key`
+   - or paste it in the sidebar (**AI → Add a key for this session**) — kept in memory only.
 
-4. Run the application
+Both `.env` and `secrets.toml` are git-ignored. Never commit a real key.
+
+Optional: set `GEMINI_MODEL` to pin a model. By default the app uses `gemini-flash-latest` and falls back to `gemini-2.5-flash` if that's unavailable.
+
+### Start
+```bash
 streamlit run dashboard/streamlit_app.py
-Sample Use Cases
-Business performance analysis
-Customer behavior insights
-Revenue forecasting
-Data-driven decision making
-Notes
-Works best with structured datasets
-Large files may take longer to process
-API keys required for AI-based features
+```
+Open <http://localhost:8501> and click **Use sample dataset**.
+
+## Deploy (Streamlit Community Cloud — free)
+1. Push this repo to GitHub (public or private).
+2. Go to <https://share.streamlit.io> → **Create app** → pick the repo, branch `main`, main file `dashboard/streamlit_app.py`.
+3. **Advanced settings** → Python 3.11+ → **Secrets**, paste:
+   ```toml
+   GEMINI_API_KEY = "your-key"
+   ```
+4. Deploy. You get a `*.streamlit.app` URL you can put on your resume.
+
+Notes: the SQLite history file is reset whenever the app restarts on Streamlit Cloud (that's fine for a demo). For a persistent history set `DATABASE_URL` to a hosted Postgres (e.g. Neon or Supabase) in secrets and add `psycopg2-binary` to `requirements.txt`.
+
+Alternatives: Hugging Face Spaces (Streamlit SDK) or Render (`streamlit run dashboard/streamlit_app.py --server.port $PORT --server.address 0.0.0.0`).

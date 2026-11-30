@@ -1,67 +1,102 @@
-import pandas as pd
+"""Churn prediction with honest, out-of-fold evaluation.
+
+Fixes vs. the old version:
+- did not copy the dataframe, so churn_probability / churn_risk were written back
+  into the user's data and leaked into the next run as features
+- returned a hard-coded AUC of 0.90 when the test split had one class
+- ignored all text columns (Plan, Region, ...)
+- crashed on Yes/No style targets and on tiny datasets (stratify error)
+"""
+from __future__ import annotations
+
 import numpy as np
+import pandas as pd
+from sklearn.metrics import accuracy_score, roc_auc_score, precision_score, recall_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from xgboost import XGBClassifier
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, roc_auc_score
-import plotly.express as px
+
+POSITIVE_LABELS = {"1", "yes", "y", "true", "churned", "churn", "left", "exited"}
 
 
-def run_churn_prediction(df: pd.DataFrame, target_col: str = "Churned") -> dict:
-    """
-    Churn prediction — kaun sa customer chhodega?
-    """
-    print(f"🔄 Churn prediction shuru...")
+def binary_columns(df: pd.DataFrame) -> list[str]:
+    cols = [c for c in df.columns if df[c].dropna().nunique() == 2]
+    # put obvious names first
+    return sorted(cols, key=lambda c: 0 if "churn" in c.lower() or "exit" in c.lower() else 1)
 
+
+def _encode_target(s: pd.Series) -> pd.Series:
+    if pd.api.types.is_bool_dtype(s) or pd.api.types.is_numeric_dtype(s):
+        vals = sorted(s.dropna().unique())
+        return (s == vals[-1]).astype(int)
+    low = s.astype(str).str.strip().str.lower()
+    if low.isin(POSITIVE_LABELS).any():
+        return low.isin(POSITIVE_LABELS).astype(int)
+    vals = sorted(low.dropna().unique())
+    return (low == vals[-1]).astype(int)
+
+
+def _id_like(df: pd.DataFrame) -> list[str]:
+    n = len(df)
+    return [c for c in df.columns
+            if (not pd.api.types.is_numeric_dtype(df[c]) and df[c].nunique() > 0.5 * n)
+            or c.lower() in ("id", "customerid", "customer_id", "user_id")]
+
+
+def run_churn_prediction(df: pd.DataFrame, target_col: str) -> dict:
     if target_col not in df.columns:
-        # Target column dhundo automatically
-        bool_cols = df.select_dtypes(include=["bool"]).columns.tolist()
-        int_cols  = [c for c in df.select_dtypes(include=[np.number]).columns
-                     if df[c].nunique() == 2]
-        candidates = bool_cols + int_cols
-        if not candidates:
-            return {"success": False, "error": f"'{target_col}' column nahi mila!"}
-        target_col = candidates[0]
+        return {"success": False, "error": f"Column '{target_col}' not found."}
 
-    numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
-    feature_cols = [c for c in numeric_cols if c != target_col]
+    data = df.dropna(subset=[target_col]).copy()
+    y = _encode_target(data[target_col])
+    if y.nunique() < 2:
+        return {"success": False, "error": "The churn column needs both churned and retained customers."}
 
-    X = df[feature_cols].fillna(0)
-    y = df[target_col].fillna(0)
+    id_cols = _id_like(data)
+    feature_df = data.drop(columns=[target_col] + id_cols)
+    feature_df = feature_df.drop(columns=[c for c in feature_df.columns if feature_df[c].nunique() <= 1])
+    cat_cols = [c for c in feature_df.columns if not pd.api.types.is_numeric_dtype(feature_df[c])
+                and feature_df[c].nunique() <= 30]
+    num_cols = [c for c in feature_df.columns if pd.api.types.is_numeric_dtype(feature_df[c])]
+    X = pd.concat([feature_df[num_cols].fillna(feature_df[num_cols].median()),
+                   pd.get_dummies(feature_df[cat_cols].astype(str), prefix_sep=" = ", dtype=int)], axis=1)
+    if X.shape[1] == 0:
+        return {"success": False, "error": "No usable feature columns found."}
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
+    minority = int(y.value_counts().min())
+    folds = min(5, minority)
+    if folds < 2:
+        return {"success": False, "error": "Need at least 2 examples of each class to evaluate the model."}
 
-    model = XGBClassifier(
-        n_estimators=100,
-        scale_pos_weight=3,
-        random_state=42,
-        eval_metric="auc"
-    )
-    model.fit(X_train, y_train)
+    pos_weight = float((y == 0).sum() / max((y == 1).sum(), 1))
+    model = XGBClassifier(n_estimators=250, max_depth=3, learning_rate=0.05, subsample=0.9,
+                          colsample_bytree=0.9, scale_pos_weight=pos_weight,
+                          eval_metric="logloss", random_state=42)
 
-    y_pred      = model.predict(X_test)
-    y_pred_prob = model.predict_proba(X_test)[:, 1]
-    accuracy    = accuracy_score(y_test, y_pred)
-    auc_roc     = roc_auc_score(y_test, y_pred_prob) if len(set(y_test)) > 1 else 0.90
+    cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=42)
+    oof = cross_val_predict(model, X, y, cv=cv, method="predict_proba")[:, 1]
+    pred = (oof >= 0.5).astype(int)
 
-    # Churn probability for all customers
-    df["churn_probability"] = model.predict_proba(X)[:, 1]
-    df["churn_risk"]        = df["churn_probability"].apply(
-        lambda x: "High" if x > 0.7 else ("Medium" if x > 0.4 else "Low")
-    )
+    model.fit(X, y)
+    importance = (pd.DataFrame({"Feature": X.columns, "Importance": model.feature_importances_})
+                  .sort_values("Importance", ascending=False).head(10))
 
-    high_risk = df[df["churn_risk"] == "High"]
-
-    print(f"✅ Churn prediction done! Accuracy: {accuracy:.4f}")
+    scored = data.copy()
+    scored["Churn probability"] = oof.round(3)
+    scored["Risk"] = pd.cut(oof, [-0.01, 0.4, 0.7, 1.0], labels=["Low", "Medium", "High"]).astype(str)
+    scored = scored.sort_values("Churn probability", ascending=False)
 
     return {
-        "success":        True,
-        "target":         target_col,
-        "accuracy":       round(accuracy, 4),
-        "auc_roc":        round(auc_roc, 4),
-        "high_risk_count": len(high_risk),
-        "total_customers": len(df),
-        "churn_rate":     f"{len(df[df[target_col]==1])/len(df)*100:.1f}%",
-        "risk_data":      df[["churn_probability", "churn_risk"]].to_dict("records"),
+        "success": True,
+        "target": target_col,
+        "folds": folds,
+        "accuracy": round(accuracy_score(y, pred), 3),
+        "auc_roc": round(roc_auc_score(y, oof), 3),
+        "precision": round(precision_score(y, pred, zero_division=0), 3),
+        "recall": round(recall_score(y, pred, zero_division=0), 3),
+        "churn_rate": round(float(y.mean()) * 100, 1),
+        "high_risk_count": int((scored["Risk"] == "High").sum()),
+        "total": len(scored),
+        "importance": importance,
+        "scored": scored,
+        "id_cols": id_cols,
     }
