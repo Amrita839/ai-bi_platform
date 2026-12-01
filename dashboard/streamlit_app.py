@@ -118,7 +118,25 @@ df: pd.DataFrame | None = st.session_state.df
 
 
 def need_data():
-    empty("No dataset loaded", "Upload a CSV or Excel file from the sidebar, or start with the sample dataset.")
+    empty("No dataset loaded", "Upload a CSV or Excel file below, or start with the sample dataset.")
+    st.write("")
+    c1, c2 = st.columns([3, 1], vertical_alignment="center")
+    with c1:
+        main_up = st.file_uploader("Upload CSV or Excel", type=["csv", "xlsx"], key=f"main_upload_{page}",
+                                   label_visibility="collapsed")
+    with c2:
+        sample = st.button("Use sample dataset", key=f"main_sample_{page}", type="primary", width="stretch")
+    if main_up is not None:
+        try:
+            frame = load_df(main_up)
+            set_data(frame, main_up.name)
+            log_upload(main_up.name, *frame.shape)
+            st.rerun()
+        except Exception as e:
+            st.error(f"Could not read file: {e}")
+    if sample:
+        set_data(make_sample(), "sample_customers.csv")
+        st.rerun()
 
 
 # ── Overview ────────────────────────────────────────────────────────────────
