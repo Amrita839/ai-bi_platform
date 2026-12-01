@@ -4,7 +4,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square&logo=python)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.50+-red?style=flat-square&logo=streamlit)
-![Gemini](https://img.shields.io/badge/Gemini_AI-Flash-purple?style=flat-square&logo=google)
+![Gemini](https://img.shields.io/badge/Gemini_AI-3.5_Flash-purple?style=flat-square&logo=google)
 ![XGBoost](https://img.shields.io/badge/XGBoost-2.1+-orange?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
@@ -50,7 +50,7 @@ Results    Churn Scores
 | Category | Technology | Why Used |
 |---|---|---|
 | EDA | Pandas + NumPy | Fast automated data analysis |
-| NL-to-SQL | Gemini AI (Flash, via `google-genai`) | Free API, strong SQL generation |
+| NL-to-SQL | Gemini AI 3.5 Flash (via `google-genai`) | Free API, strong SQL generation |
 | Forecasting | XGBoost Regressor | Lag-feature time-series forecasting |
 | Churn | XGBoost Classifier | Handles imbalanced customer data |
 | Dashboard | Streamlit | Rapid interactive UI development |
@@ -170,7 +170,9 @@ ai-bi_platform/
 - Works on any CSV or Excel file
 
 ### 💬 NL-to-SQL Engine
-- Powered by Gemini AI (latest Flash model, auto-fallback if a model is retired)
+- Powered by Gemini AI 3.5 Flash
+- Auto-discovers which Gemini models your key can use, so retired model names never break it
+- If Google reports a model as busy (503), retries once and falls back to Flash-Lite
 - Auto-detects table schema and column values from the uploaded file
 - Executes SQL on in-memory, read-only SQLite
 - Self-corrects once if the generated SQL fails
