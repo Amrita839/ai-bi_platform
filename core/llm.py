@@ -17,7 +17,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DEFAULT_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+DEFAULT_MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest",
+                  "gemini-3-flash-preview", "gemini-2.5-flash"]
+_SKIP = ("tts", "image", "live", "audio", "embedding", "transcribe", "translate", "omni", "robotics")
+_working_model: str | None = None
 
 
 class LLMNotConfigured(RuntimeError):
@@ -62,23 +65,73 @@ def generate(prompt: str, *, temperature: float = 0.1) -> str:
     from google import genai
     from google.genai import types
 
+    global _working_model
     client = genai.Client(api_key=key)
+    cfg = types.GenerateContentConfig(temperature=temperature)
+
+    def call(model: str) -> str:
+        resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
+        return (resp.text or "").strip()
+
+    def unavailable(e: Exception) -> bool:
+        msg = str(e).lower()
+        return "not found" in msg or "404" in msg or "not supported" in msg or "no longer available" in msg
+
+    tried: list[str] = []
+    candidates = ([_working_model] if _working_model else []) + _models()
     last_err: Exception | None = None
-    for model in _models():
+    for model in candidates:
+        if model in tried:
+            continue
+        tried.append(model)
         try:
-            resp = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=temperature),
-            )
-            return (resp.text or "").strip()
-        except Exception as e:  # model missing / retired -> try next
+            out = call(model)
+            _working_model = model
+            return out
+        except Exception as e:
             last_err = e
-            msg = str(e).lower()
-            if "not found" in msg or "404" in msg or "not supported" in msg:
+            if unavailable(e):
+                continue
+            raise
+
+    # none of the known names work for this key: ask Google which models it can use
+    for m in _discover_flash_models(client):
+        if m in tried:
+            continue
+        tried.append(m)
+        try:
+            out = call(m)
+            _working_model = m
+            return out
+        except Exception as e:
+            last_err = e
+            if unavailable(e):
                 continue
             raise
     raise RuntimeError(f"No available Gemini model responded. Last error: {last_err}")
+
+
+def _discover_flash_models(client) -> list[str]:
+    """Text 'flash' models this key can call, newest first."""
+    names = []
+    try:
+        for m in client.models.list():
+            name = (m.name or "").replace("models/", "")
+            actions = [a.lower() for a in (getattr(m, "supported_actions", None) or [])]
+            if "flash" not in name or any(k in name for k in _SKIP):
+                continue
+            if actions and "generatecontent" not in actions:
+                continue
+            names.append(name)
+    except Exception:
+        return []
+
+    def version(n: str):
+        import re as _re
+        v = _re.search(r"(\d+(?:\.\d+)?)", n)
+        return (float(v.group(1)) if v else 0.0, "lite" not in n, "preview" not in n)
+
+    return sorted(set(names), key=version, reverse=True)
 
 
 def friendly_error(err: Exception) -> str:
