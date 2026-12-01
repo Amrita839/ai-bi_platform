@@ -50,8 +50,9 @@ html, body, [class*="css"], .stMarkdown, .stText, button, input, textarea, selec
 .block-container {{ padding-top: 2.6rem; padding-bottom: 4rem; max-width: 1180px; }}
 
 /* hide streamlit chrome */
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"], .stDeployButton {{ display: none !important; }}
-header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
+#MainMenu, footer, [data-testid="stMainMenu"], [data-testid="stHeaderActionElements"], [data-testid="stDecoration"], [data-testid="stAppDeployButton"], .stDeployButton {{ display: none !important; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stExpandSidebarButton"] {{ display: flex !important; visibility: visible !important; }}
 
 /* typography */
 h1, h2, h3 {{ color: {INK}; letter-spacing: -0.01em; font-weight: 600; }}
