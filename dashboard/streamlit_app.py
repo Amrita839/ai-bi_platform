@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from core import llm
+from core import analytics, llm
 from core.theme import ACCENT, CSS, POSITIVE, NEGATIVE, RISK_COLORS, style_fig
 from database.db_setup import init_db, log_query, log_upload, recent_queries
 from eda.auto_eda import (column_profile, date_columns, get_correlation_fig,
@@ -19,10 +19,11 @@ from nlsql.engine import execute_nl_query, run_sql
 from reports.gemini_report import build_excel, build_pdf, generate_summary
 from core.sample_data import make_sample
 
-APP_NAME = "Insight Studio"
+APP_NAME = "AI-Powered BI Platform"
 
-st.set_page_config(page_title=APP_NAME, page_icon="◐", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title=APP_NAME, page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 st.markdown(CSS, unsafe_allow_html=True)
+analytics.inject_ga()
 
 
 @st.cache_resource
@@ -75,10 +76,10 @@ def set_data(df: pd.DataFrame, name: str):
 
 # ── sidebar ─────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.markdown(f'<div class="brand">{APP_NAME}</div><div class="brand-sub">Analytics for everyday questions</div>',
+    st.markdown(f'<div class="brand">{APP_NAME}</div><div class="brand-sub">Auto EDA · NL-to-SQL · Forecasting · Churn</div>',
                 unsafe_allow_html=True)
 
-    page = st.radio("Navigate", ["Overview", "Ask your data", "Forecast", "Churn", "Report"],
+    page = st.radio("Navigate", ["Auto EDA", "NL-to-SQL", "Forecasting", "Churn Prediction", "AI Reports"],
                     label_visibility="collapsed")
 
     st.markdown('<div class="side-label">Dataset</div>', unsafe_allow_html=True)
@@ -140,8 +141,8 @@ def need_data():
 
 
 # ── Overview ────────────────────────────────────────────────────────────────
-if page == "Overview":
-    header("Overview", "Know your data", "A quick profile of what's in the file: size, quality, and how columns relate.")
+if page == "Auto EDA":
+    header("Auto EDA", "Know your data", "A quick profile of what's in the file: size, quality, and how columns relate.")
     if df is None:
         need_data()
     else:
@@ -177,15 +178,15 @@ if page == "Overview":
 
 
 # ── Ask your data (NL → SQL) ────────────────────────────────────────────────
-elif page == "Ask your data":
-    header("Natural language query", "Ask your data",
+elif page == "NL-to-SQL":
+    header("NL-to-SQL", "Ask your data",
            "Type a question in plain English. It's translated to SQL, run on your dataset, and the result is shown below.")
     if df is None:
         need_data()
     else:
         if not llm.is_configured():
             st.info("Add a Gemini API key (sidebar → AI) to translate questions. "
-                    "You can still write SQL yourself below — the table is called `data`.")
+                    "You can still write SQL yourself below — the table is called `uploaded_data`.")
 
         suggestions = ["How many customers churned in each region?",
                        "Average monthly charges by plan",
@@ -203,6 +204,7 @@ elif page == "Ask your data":
             with st.spinner("Translating and running…"):
                 res = execute_nl_query(q.strip(), df)
             log_query(q.strip(), res.get("sql"), res["success"])
+            analytics.track("nl_query", {"success": res["success"]})
             st.session_state.nl_result = res
 
         res = st.session_state.nl_result
@@ -224,7 +226,7 @@ elif page == "Ask your data":
                 st.error(res["error"])
 
         with st.expander("Write or edit SQL"):
-            manual = st.text_area("SQL", value=(res or {}).get("sql") or 'SELECT * FROM data LIMIT 20',
+            manual = st.text_area("SQL", value=(res or {}).get("sql") or 'SELECT * FROM uploaded_data LIMIT 20',
                                   height=120, label_visibility="collapsed")
             if st.button("Run SQL"):
                 try:
@@ -241,8 +243,8 @@ elif page == "Ask your data":
 
 
 # ── Forecast ────────────────────────────────────────────────────────────────
-elif page == "Forecast":
-    header("Forecast", "Project a metric forward",
+elif page == "Forecasting":
+    header("Forecasting", "Project a metric forward",
            "Builds a time series from your data and forecasts the next periods with a gradient-boosted model, "
            "checked against a simple baseline.")
     if df is None:
@@ -260,11 +262,12 @@ elif page == "Forecast":
             date_col = None if date_col.startswith("None") else date_col
             freq = c3.selectbox("Frequency", list(FREQS), index=2, disabled=date_col is None)
             agg = c4.selectbox("Aggregate", ["sum", "mean", "count"], disabled=date_col is None)
-            horizon = c5.number_input("Periods", 1, 24, 6)
+            horizon = c5.number_input("Periods", 1, 24, 5)
 
             if st.button("Run forecast", type="primary"):
                 series = build_series(df, target, date_col, freq, agg)
                 st.session_state.forecast = (run_forecasting(series, int(horizon)), target, agg if date_col else "")
+                analytics.track("forecast_run")
 
             if st.session_state.forecast:
                 r, t, a = st.session_state.forecast
@@ -275,7 +278,7 @@ elif page == "Forecast":
                     better = r["mae"] < r["naive_mae"]
                     stats([("Next period", fmt(round(r["forecast"].iloc[0], 2))),
                            ("Back-test MAE", fmt(r["mae"]), f"baseline {fmt(r['naive_mae'])}"),
-                           ("Back-test MAPE", f"{r['mape']}%" if r["mape"] is not None else "—"),
+                           ("Back-test R²", r["r2"], f"MAPE {r['mape']}%" if r["mape"] is not None else ""),
                            ("Vs. baseline", "Better" if better else "Not better",
                             "model beats 'repeat last value'" if better else "treat with caution")])
                     section("Forecast")
@@ -294,8 +297,8 @@ elif page == "Forecast":
 
 
 # ── Churn ───────────────────────────────────────────────────────────────────
-elif page == "Churn":
-    header("Churn", "Who is likely to leave",
+elif page == "Churn Prediction":
+    header("Churn Prediction", "Who is likely to leave",
            "Trains a classifier on your customer history and scores every customer. "
            "Metrics are out-of-fold, so they reflect performance on unseen customers.")
     if df is None:
@@ -310,6 +313,7 @@ elif page == "Churn":
             if st.button("Run analysis", type="primary"):
                 with st.spinner("Training…"):
                     st.session_state.churn = run_churn_prediction(df, target)
+                analytics.track("churn_run")
 
             r = st.session_state.churn
             if r and not r["success"]:
@@ -346,8 +350,8 @@ elif page == "Churn":
 
 
 # ── Report ──────────────────────────────────────────────────────────────────
-elif page == "Report":
-    header("Report", "Executive summary",
+elif page == "AI Reports":
+    header("AI Reports", "Executive summary",
            "A written summary of the dataset for stakeholders, exportable as PDF or Excel.")
     if df is None:
         need_data()
@@ -362,6 +366,7 @@ elif page == "Report":
                          f"top drivers {', '.join(c['importance']['Feature'].head(5))}.")
             with st.spinner("Writing…"):
                 st.session_state.summary = generate_summary(df, extra)
+            analytics.track("report_generated")
 
         if st.session_state.summary:
             text, used_ai = st.session_state.summary
