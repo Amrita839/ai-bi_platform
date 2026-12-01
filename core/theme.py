@@ -52,7 +52,16 @@ html, body, [class*="css"], .stMarkdown, .stText, button, input, textarea, selec
 /* hide streamlit chrome */
 #MainMenu, footer, [data-testid="stMainMenu"], [data-testid="stHeaderActionElements"], [data-testid="stDecoration"], [data-testid="stAppDeployButton"], .stDeployButton {{ display: none !important; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
-[data-testid="stExpandSidebarButton"] {{ display: flex !important; visibility: visible !important; }}
+/* clearly labelled button to reopen the sidebar */
+[data-testid="stExpandSidebarButton"] {{
+    display: flex !important; visibility: visible !important; align-items: center; gap: 6px;
+    position: fixed; top: 14px; left: 14px; z-index: 999990;
+    background: {INK} !important; border: 1px solid {INK} !important; border-radius: 8px;
+    padding: 7px 14px 7px 10px !important; box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}}
+[data-testid="stExpandSidebarButton"] span {{ color: #fff !important; }}
+[data-testid="stExpandSidebarButton"]::after {{ content: "Menu"; color: #fff; font-size: 14px; font-weight: 500; font-family: {FONT}; }}
+[data-testid="stExpandSidebarButton"]:hover {{ background: #000 !important; }}
 
 /* typography */
 h1, h2, h3 {{ color: {INK}; letter-spacing: -0.01em; font-weight: 600; }}
