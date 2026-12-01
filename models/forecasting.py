@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error
+from sklearn.metrics import mean_absolute_error, mean_absolute_percentage_error, r2_score
 from xgboost import XGBRegressor
 
 from core.theme import ACCENT, MUTED, style_fig
@@ -86,6 +86,7 @@ def run_forecasting(series: pd.Series, horizon: int = 6) -> dict:
         "test_index": series.index[-test_size:],
         "test_pred": pred_test,
         "mae": round(mae, 2),
+        "r2": round(float(r2_score(y[-test_size:], pred_test)), 3),
         "mape": None if mape is None else round(mape * 100, 1),
         "naive_mae": round(naive_mae, 2),
         "n_lags": n_lags,
