@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 
 from dotenv import load_dotenv
 
@@ -69,13 +70,25 @@ def generate(prompt: str, *, temperature: float = 0.1) -> str:
     client = genai.Client(api_key=key)
     cfg = types.GenerateContentConfig(temperature=temperature)
 
+    def busy(e: Exception) -> bool:
+        msg = str(e).lower()
+        return any(k in msg for k in ("503", "unavailable", "overloaded", "high demand", "429", "resource_exhausted"))
+
     def call(model: str) -> str:
-        resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
-        return (resp.text or "").strip()
+        for attempt in range(2):  # one quick retry when Google is busy
+            try:
+                resp = client.models.generate_content(model=model, contents=prompt, config=cfg)
+                return (resp.text or "").strip()
+            except Exception as e:
+                if attempt == 0 and busy(e):
+                    time.sleep(1.5)
+                    continue
+                raise
 
     def unavailable(e: Exception) -> bool:
         msg = str(e).lower()
-        return "not found" in msg or "404" in msg or "not supported" in msg or "no longer available" in msg
+        moved = "not found" in msg or "404" in msg or "not supported" in msg or "no longer available" in msg
+        return moved or busy(e)  # either way, try the next model
 
     tried: list[str] = []
     candidates = ([_working_model] if _working_model else []) + _models()
@@ -143,4 +156,6 @@ def friendly_error(err: Exception) -> str:
         return "Your Gemini API key was rejected. Check that it is correct and enabled at aistudio.google.com."
     if "429" in low or "quota" in low or "resource_exhausted" in low:
         return "Gemini rate limit reached. Wait a minute and try again."
+    if "503" in low or "unavailable" in low or "high demand" in low or "overloaded" in low:
+        return "Gemini is very busy right now (Google-side). Please try again in a few seconds."
     return re.sub(r"\s+", " ", msg)[:400]
