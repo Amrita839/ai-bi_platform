@@ -8,7 +8,7 @@ import pandas as pd
 
 from core.llm import LLMNotConfigured, friendly_error, generate
 
-TABLE = "data"
+TABLE = "uploaded_data"
 
 
 # ── Schema description sent to the model ────────────────────────────────────
